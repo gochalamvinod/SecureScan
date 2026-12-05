@@ -1,0 +1,28 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:securescan_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+
+app:
+  quarantine-dir: ${java.io.tmpdir}/securescan-test-quarantine
+  scanner:
+    mode: mock
+    retry-backoff-ms: 50
+    pending-poll-ms: 60000
+  retention:
+    cleanup-cron: "0 0 0 1 1 ?"
+  security:
+    jwt-secret: test-only-securescan-jwt-secret-key-at-least-64-bytes-long-1234567890
+    cookie-secure: false
+    rate-limit:
+      auth-requests-per-minute: 500
+      upload-requests-per-minute: 500
+  bootstrap-admin:
+    enabled: false

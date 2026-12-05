@@ -1,0 +1,28 @@
+# Java / Maven
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+*.log
+*.class
+
+# Quarantine storage (never commit uploaded samples)
+private-quarantine/
+backend/private-quarantine/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+*.tsbuildinfo
+
+# Blueprint archive (docs/ are extracted in repository)
+SecureScan_Complete_Blueprint.zip
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Environment secrets
+.env

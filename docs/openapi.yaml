@@ -1,0 +1,289 @@
+openapi: 3.0.3
+info:
+  title: SecureScan API
+  version: 1.0.0
+  description: Defensive file malware screening API backed by Spring Boot, PostgreSQL, private quarantine storage, and ClamAV.
+paths:
+  /api/v1/auth/register:
+    post:
+      summary: Register a new user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '201':
+          description: User registered and session issued
+        '409':
+          description: Email already registered
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate user and issue JWT cookie + Bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Authenticated
+        '401':
+          description: Invalid credentials
+  /api/v1/auth/logout:
+    post:
+      summary: Clear authentication session cookie
+      responses:
+        '204':
+          description: Logged out
+  /api/v1/auth/me:
+    get:
+      summary: Get current authenticated user and active upload policy
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user profile and limits
+  /api/v1/files:
+    post:
+      summary: Upload a file for asynchronous scanning
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '202':
+          description: Accepted for scanning
+        '400':
+          description: Invalid file or failed intake validation
+        '413':
+          description: File exceeds maximum size limit
+        '429':
+          description: Rate limit or active scan quota exceeded
+  /api/v1/files/{fileId}:
+    get:
+      summary: Get file metadata (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: File metadata
+        '403':
+          description: Forbidden
+        '404':
+          description: Not found
+    delete:
+      summary: Delete quarantined file and metadata (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: fileId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Deleted
+  /api/v1/scans:
+    get:
+      summary: List current user's scans with optional filtering and pagination
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [QUEUED, SCANNING, CLEAN_BY_ENGINE, THREAT_DETECTED, SCAN_ERROR, REJECTED]
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 0
+        - in: query
+          name: size
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paged scan list
+  /api/v1/scans/summary:
+    get:
+      summary: Get summary counts for the authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Scan status counts
+  /api/v1/scans/{scanId}:
+    get:
+      summary: Get scan status and verdict details
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: scanId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Scan details
+        '403':
+          description: Forbidden
+        '404':
+          description: Not found
+  /api/v1/scans/{scanId}/report:
+    get:
+      summary: Download scan report as JSON attachment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: scanId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Downloadable JSON scan report
+  /api/v1/scans/{scanId}/events:
+    get:
+      summary: Subscribe to Server-Sent Events for scan status updates
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: scanId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event stream
+  /api/v1/admin/health:
+    get:
+      summary: Admin-only component health and global scan counts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: System health snapshot
+  /api/v1/admin/scans/failed:
+    get:
+      summary: List failed (SCAN_ERROR) jobs
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paged failed scan jobs
+  /api/v1/admin/scans/{scanId}/retry:
+    post:
+      summary: Retry a failed scan job
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: scanId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '202':
+          description: Re-queued
+  /api/v1/admin/settings:
+    get:
+      summary: Get upload size and retention policy settings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current system settings
+    put:
+      summary: Update upload size and retention policy settings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [maxFileSizeBytes, retentionDays]
+              properties:
+                maxFileSizeBytes:
+                  type: integer
+                  minimum: 1024
+                retentionDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 3650
+      responses:
+        '200':
+          description: Updated settings
+  /api/v1/admin/retention/run:
+    post:
+      summary: Trigger retention cleanup manually
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Deleted expired file count
+  /api/v1/admin/audit-events:
+    get:
+      summary: List recent audit trail events
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paged audit events
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

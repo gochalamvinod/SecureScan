@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: securescan-postgres
+    environment:
+      POSTGRES_DB: securescan
+      POSTGRES_USER: ${DB_USERNAME:-securescan}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me-local-only}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - db_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-securescan} -d securescan"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  clamav:
+    image: clamav/clamav:stable
+    container_name: securescan-clamav
+    # Exposed only on private scanner_net, never published to host/public interfaces.
+    environment:
+      CLAMD_CONF_StreamMaxLength: 105M
+      CLAMD_CONF_MaxFileSize: 110M
+      CLAMD_CONF_MaxScanSize: 550M
+    volumes:
+      - clamav_data:/var/lib/clamav
+    networks:
+      - scanner_net
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --version >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: securescan-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/securescan
+      DB_USERNAME: ${DB_USERNAME:-securescan}
+      DB_PASSWORD: ${DB_PASSWORD:-change-me-local-only}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+      SCANNER_MODE: ${SCANNER_MODE:-clamav}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-only-securescan-jwt-secret-change-in-production-32bytes!}
+      REQUIRE_STRONG_JWT_SECRET: ${REQUIRE_STRONG_JWT_SECRET:-false}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      BOOTSTRAP_ADMIN_ENABLED: ${BOOTSTRAP_ADMIN_ENABLED:-false}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@securescan.local}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      MAX_FILE_SIZE_BYTES: ${MAX_FILE_SIZE_BYTES:-104857600}
+    volumes:
+      - quarantine_data:/var/lib/securescan/quarantine
+    networks:
+      - db_net
+      - scanner_net
+      - web_net
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: securescan-frontend
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:8080"
+    networks:
+      - web_net
+
+networks:
+  db_net:
+    internal: true
+  scanner_net:
+    internal: true
+  web_net:
+
+volumes:
+  postgres_data:
+  clamav_data:
+  quarantine_data:
